@@ -1,7 +1,19 @@
 #include <stack>
 #include <iostream>
+#include <vector>     // <-- ADDED
+#include <string>     // <-- ADDED
+#include <chrono>     // <-- ADDED (for real-time timers and frame pacing)
+#include <thread>     // <-- ADDED (for this_thread::sleep_for)
+#include <conio.h>    // <-- ADDED (for non-blocking _kbhit() and _getch() on Windows)
 #include "Game.h"
 using namespace std;
+using namespace std::chrono; // <-- ADDED
+
+namespace {                          
+    void resetCursor() {             // <-- ADDED: moves cursor to top-left without scrolling 50 lines
+        cout << "\x1b[H";            
+    }                                
+}                                    
 
 //constructor
 Game::Game() {
@@ -68,29 +80,30 @@ Game::Game() {
     }
 
     //keyboard inputs
-    void Game::handleInput(){
-        char input;
-        cin >> input;
-        cin.ignore(10000, '\n');
+    void Game::handleInput() {
+        while (_kbhit()) {                                   // <-- ADDED: check if a key was pressed without pausing
+            char input = static_cast<char>(_getch());        // <-- CHANGED: replaced blocking `cin >> input` + `cin.ignore`
 
-        if (input == 'a' || input == 'A') {
-            if (playerPos > 0)
-                playerPos--;
-        }
-        else if (input == 'd' || input == 'D') {
-            if (playerPos < width - 1)
-                playerPos++;
-        }
-        else if (input == 's' || input == 'S') {
-            // Spawn a bullet just above the player
-            bullets.push_back({playerPos, height - 2});
-        }
-        else if (input == 'q' || input == 'Q') {
-            isRunning = false;
-        }
+            if (input == 'a' || input == 'A') {
+                if (playerPos > 0)
+                    playerPos--;
+            }
+            else if (input == 'd' || input == 'D') {
+                if (playerPos < width - 1)
+                    playerPos++;
+            }
+            else if (input == 's' || input == 'S') {
+                bullets.push_back({ playerPos, height - 2 });
+            }
+            else if (input == 'q' || input == 'Q') {
+                isRunning = false;
+            }
+        }                                                    
     }
 
     void Game::updateWorld(){
+        static auto lastEnemyStep = steady_clock::now();     // <-- ADDED: tracks last time enemies moved
+        const auto now = steady_clock::now();                // <-- ADDED: current timestamp
         turnCount++;
 
         //move bullets up
@@ -121,7 +134,7 @@ Game::Game() {
         enemies = survivingEnemies;
 
         //simple enemy movement
-        if (turnCount % 3 == 0) {
+        if (turnCount % 10 == 0) {                  // <-- CHANGED: the frequency at which the enemies progressed had to be changed to make it possible
             for (auto& e : enemies) {
                 e.y++;
 
@@ -138,21 +151,33 @@ Game::Game() {
         }
     }
     // Main game loop
-    void Game::run(){
+    void Game::run() {
+        const auto frameDuration = milliseconds(50);         // <-- ADDED: target 50 ms per frame (~20 FPS)
+
         clearScreen();
         makeGrid();
 
         while (isRunning) {
-            //clearScreen(); ~ was causing errors
-            //makeGrid();
+            auto frameStart = steady_clock::now();           // <-- ADDED: record frame start time
+
             handleInput();
             if (!isRunning) break;
-                updateWorld();
-            clearScreen();
+            updateWorld();
+
+            resetCursor();                                   // <-- CHANGED: replaced `clearScreen()` in loop to stop flicker
             makeGrid();
+
+            auto elapsed = steady_clock::now() - frameStart; // <-- ADDED: measure how long this frame took
+            if (elapsed < frameDuration) {                   // <-- ADDED: sleep remaining time so game runs at steady speed
+                this_thread::sleep_for(frameDuration - elapsed); // <-- ADDED
+            }                                                // <-- ADDED
         }
 
         clearScreen();
-        cout << "Game Over!\nFinal Score: " << score << "\n";
-
+        if (enemies.empty()) {                               // <-- ADDED: distinguish win vs. loss
+            cout << "You Win!\nFinal Score: " << score << "\n"; // <-- ADDED
+        }
+        else {                                             // <-- ADDED
+            cout << "Game Over!\nFinal Score: " << score << "\n";
+        }                                                    // <-- ADDED
     }
